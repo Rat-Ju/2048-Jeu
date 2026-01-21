@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2048 - Ultimate</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@500;900&display=swap');
+
+        :root {
+            /* --- APP COLORS --- */
+            --bg-color: #faf8ef;
+            --grid-bg: #bbada0;
+            --cell-empty: #cdc1b4;
+            --text-dark: #776e65;
+            --text-light: #f9f6f2;
+            
+            /* --- CONSTANTS --- */
+            --radius: 3px;
+            
+            /* VITESSE EXACTE DEMANDÉE : 190ms */
+            --anim-speed: 190ms;
+            
+            /* La transition de mouvement (glissade) */
+            --tile-transition: left var(--anim-speed) ease-in-out, top var(--anim-speed) ease-in-out;
+
+            /* Default Tile Colors */
+            --t2-bg: #eee4da; --t2-txt: #776e65;
+            --t4-bg: #ede0c8; --t4-txt: #776e65;
+            --t8-bg: #f2b179; --t8-txt: #f9f6f2;
+            --t16-bg: #f59563; --t16-txt: #f9f6f2;
+            --t32-bg: #f67c5f; --t32-txt: #f9f6f2;
+            --t64-bg: #f65e3b; --t64-txt: #f9f6f2;
+            --t128-bg: #63bce5; --t128-txt: #f9f6f2;
+            --t256-bg: #4a90e2; --t256-txt: #f9f6f2;
+            --t512-bg: #9b59b6; --t512-txt: #f9f6f2;
+            --t1024-bg: #8e44ad; --t1024-txt: #f9f6f2;
+            --t2048-bg: #c0392b; --t2048-txt: #f9f6f2;
+            --tsuper-bg: #2c3e50; --tsuper-txt: #f9f6f2;
+        }
+
+        /* --- MODES --- */
+        body.dark-mode {
+            --bg-color: #2c3e50;
+            --grid-bg: #34495e;
+            --cell-empty: #7f8c8d;
+            --text-dark: #ecf0f1;
+        }
+        
+        /* Slow motion double le temps */
+        body.slow-motion { --anim-speed: 600ms; }
+        
+        body.sharp-corners { --radius: 0px; }
+        body.sharp-corners .game-container, 
+        body.sharp-corners .grid-cell-bg, 
+        body.sharp-corners .tile,
+        body.sharp-corners .btn { border-radius: 0 !important; }
+
+        /* --- CORE STYLES --- */
+        body {
+            font-family: 'Roboto', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-dark);
+            touch-action: none;
+            overflow: hidden;
+            user-select: none;
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        h1, .tile, .score-val { font-weight: 900 !important; }
+
+        .game-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            aspect-ratio: 1 / 1;
+            background-color: var(--grid-bg);
+            padding: 12px;
+            box-sizing: border-box;
+            border-radius: calc(var(--radius) * 2);
+            transition: background-color 0.3s;
+        }
+
+        .grid-background {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            grid-template-rows: repeat(4, 1fr);
+            gap: 12px;
+            width: 100%;
+            height: 100%;
+        }
+
+        .grid-cell-bg {
+            background-color: var(--cell-empty);
+            width: 100%;
+            height: 100%;
+            border-radius: var(--radius);
+            transition: background-color 0.3s;
+        }
+
+        .tile-container {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            padding: 12px;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .tile {
+            position: absolute;
+            width: calc((100% - 24px - 36px) / 4);
+            height: calc((100% - 24px - 36px) / 4);
+            border-radius: var(--radius);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 2.8rem;
+            /* La transition est gérée ici (left/top) */
+            transition: var(--tile-transition);
+            z-index: 20;
+            will-change: left, top;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        /* ANIMATION SPAWN (Apparition aléatoire) 
+           Attend la fin du mouvement (190ms) avant d'apparaître
+        */
+        .tile-new { 
+            animation: appear 200ms ease var(--anim-speed) backwards; 
+        }
+
+        /* ANIMATION MERGE (Fusion)
+           Le délai (delay) est égal à --anim-speed (190ms).
+           'backwards' garde la tuile invisible (opacity 0) pendant ce délai.
+           Donc la tuile n'apparaît qu'une fois la glissade finie.
+        */
+        .tile-merged { 
+            z-index: 30;
+            animation: pop 200ms cubic-bezier(0.175, 0.885, 0.32, 1.275) var(--anim-speed) backwards; 
+        }
+
+        @keyframes appear { 
+            0% { opacity: 0; transform: scale(0); } 
+            100% { opacity: 1; transform: scale(1); } 
+        }
+        @keyframes pop { 
+            0% { transform: scale(0.5); opacity: 0; } 
+            50% { transform: scale(1.15); opacity: 1; } 
+            100% { transform: scale(1); opacity: 1; } 
+        }
+
+        /* Colors & Sizes */
+        .val-2 { background: var(--t2-bg); color: var(--t2-txt); }
+        .val-4 { background: var(--t4-bg); color: var(--t4-txt); }
+        .val-8 { background: var(--t8-bg); color: var(--t8-txt); }
+        .val-16 { background: var(--t16-bg); color: var(--t16-txt); }
+        .val-32 { background: var(--t32-bg); color: var(--t32-txt); }
+        .val-64 { background: var(--t64-bg); color: var(--t64-txt); }
+        .val-128 { background: var(--t128-bg); color: var(--t128-txt); font-size: 2.4rem; }
+        .val-256 { background: var(--t256-bg); color: var(--t256-txt); font-size: 2.4rem; }
+        .val-512 { background: var(--t512-bg); color: var(--t512-txt); font-size: 2.4rem; }
+        .val-1024 { background: var(--t1024-bg); color: var(--t1024-txt); font-size: 2rem; }
+        .val-2048 { background: var(--t2048-bg); color: var(--t2048-txt); font-size: 2rem; }
+        .val-super { background: var(--tsuper-bg); color: var(--tsuper-txt); font-size: 1.6rem; }
+
+        /* Overlays */
+        .overlay {
+            position: absolute; inset: 0;
+            background: rgba(238, 228, 218, 0.85);
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            z-index: 1000; opacity: 0; pointer-events: none; 
+            transition: opacity 0.5s;
+            border-radius: var(--radius);
+            backdrop-filter: blur(4px);
+        }
+        .overlay.active { opacity: 1; pointer-events: auto !important; }
+        body.dark-mode .overlay { background: rgba(44, 62, 80, 0.85); }
+
+        .btn {
+            border-radius: var(--radius); padding: 12px 24px;
+            font-weight: 900; cursor: pointer; border: none;
+            transition: transform 0.1s, filter 0.2s;
+            text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+            user-select: none; font-size: 1rem;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .btn:active { transform: scale(0.96); }
+        .btn-primary { background: #8f7a66; color: white; }
+        .btn-primary:hover { filter: brightness(1.1); }
+        .btn-icon { background: #8f7a66; color: white; width: 40px; height: 40px; padding: 0; }
+
+        .score-box {
+            background: #bbada0; color: #f9f6f2;
+            padding: 5px 15px; min-width: 70px;
+            text-align: center; border-radius: var(--radius);
+        }
+        .score-title { font-size: 10px; text-transform: uppercase; color: #eee4da; font-weight: bold; }
+        .score-val { font-size: 20px; }
+
+        .secret-word { cursor: pointer; transition: color 0.2s; }
+        .secret-word.clicked { color: #f67c5f; font-weight: bold; }
+
+        /* Modals */
+        .modal-overlay {
+            display: none; position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.5); z-index: 2000;
+            justify-content: center; align-items: center;
+            opacity: 0; transition: opacity 0.3s ease;
+        }
+        .modal-overlay.active { display: flex; opacity: 1; }
+        .modal-panel {
+            background: var(--bg-color); color: var(--text-dark);
+            width: 90%; max-width: 420px; max-height: 90vh; overflow-y: auto;
+            border-radius: 8px; box-shadow: 0 15px 50px rgba(0,0,0,0.5);
+            padding: 20px; position: relative;
+            transform: scale(0.9) translateY(20px); opacity: 0;
+            transition: transform 0.3s, opacity 0.3s;
+        }
+        .modal-overlay.active .modal-panel { transform: scale(1) translateY(0); opacity: 1; }
+        .modal-header {
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 2px solid var(--grid-bg); padding-bottom: 15px; margin-bottom: 20px;
+        }
+        .modal-title { font-size: 24px; font-weight: 900; }
+        .close-modal {
+            background: var(--text-dark); color: var(--bg-color);
+            width: 30px; height: 30px; border-radius: 50%; 
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer; font-weight: bold;
+        }
+
+        /* Settings */
+        .settings-section { margin-bottom: 25px; }
+        .settings-label { color: var(--text-dark); font-weight: 900; margin-bottom: 10px; display: block; border-bottom: 1px solid var(--grid-bg); padding-bottom: 5px;}
+        .settings-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .settings-desc { font-size: 0.8rem; opacity: 0.7; }
+        .checkbox-wrapper input { width: 20px; height: 20px; accent-color: #8f7a66; cursor: pointer; }
+        .color-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid rgba(0,0,0,0.05); }
+        .preview-tile {
+            width: 32px; height: 32px; border-radius: 3px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 10px; font-weight: 900;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+        .color-inputs { display: flex; gap: 8px; }
+        .color-input-mini {
+            width: 28px; height: 28px; border: 2px solid #ddd; padding: 0;
+            cursor: pointer; background: none; border-radius: 50%; overflow: hidden;
+        }
+
+        /* Cheats */
+        .cheat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .cheat-full { grid-column: span 2; }
+        .cheat-card {
+            background: var(--grid-bg); padding: 10px; border-radius: var(--radius);
+            display: flex; flex-direction: column; gap: 5px; color: var(--text-light);
+        }
+        .cheat-label { font-size: 11px; font-weight: bold; color: var(--bg-color); text-transform: uppercase; opacity: 0.8; }
+        .btn-cheat {
+            background: #f67c5f; color: white; width: 100%; border-radius: var(--radius);
+            padding: 8px; font-weight: bold; font-size: 12px; border: none; cursor: pointer;
+            transition: filter 0.2s;
+        }
+        .btn-cheat:hover { filter: brightness(1.1); }
+        .btn-cheat.secondary { background: #8f7a66; }
+        .cheat-input-group { display: flex; gap: 5px; }
+        .cheat-input {
+            width: 100%; padding: 5px; border: 1px solid rgba(0,0,0,0.1); border-radius: var(--radius);
+            font-weight: bold; color: #333; text-align: center;
+        }
+    </style>
+</head>
+<body class="h-screen w-full flex flex-col items-center justify-center p-4">
+
+    <!-- Header -->
+    <div class="w-full max-w-[400px] flex justify-between items-center mb-6">
+        <div>
+            <h1 class="text-5xl font-bold" style="color: var(--text-dark)">2048</h1>
+        </div>
+        <div class="flex gap-2">
+            <div class="score-box">
+                <div class="score-title">Score</div>
+                <div class="score-val" id="score">0</div>
+            </div>
+            <div class="score-box">
+                <div class="score-title">Meilleur</div>
+                <div class="score-val" id="best-score">0</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="w-full max-w-[400px] mb-4 flex justify-between items-center">
+        <button onclick="toggleSettings()" class="btn btn-icon" aria-label="Paramètres">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.1a2 2 0 0 1-1-1.72v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+        </button>
+        <button onclick="resetGame()" class="btn btn-primary text-sm">
+            Nouvelle Partie
+        </button>
+    </div>
+
+    <!-- Game Board -->
+    <div class="game-container" id="game-area">
+        <div class="grid-background">
+            <div class="grid-cell-bg"></div><div class="grid-cell-bg"></div><div class="grid-cell-bg"></div><div class="grid-cell-bg"></div>
+            <div class="grid-cell-bg"></div><div class="grid-cell-bg"></div><div class="grid-cell-bg"></div><div class="grid-cell-bg"></div>
+            <div class="grid-cell-bg"></div><div class="grid-cell-bg"></div><div class="grid-cell-bg"></div><div class="grid-cell-bg"></div>
+            <div class="grid-cell-bg"></div><div class="grid-cell-bg"></div><div class="grid-cell-bg"></div><div class="grid-cell-bg"></div>
+        </div>
+        <div class="tile-container" id="tile-container"></div>
+        
+        <div class="overlay" id="game-over-overlay">
+            <h2 class="text-4xl font-black mb-4" style="color: var(--text-dark)">Perdu !</h2>
+            <button onclick="resetGame()" class="btn btn-primary text-lg">Rejouer</button>
+        </div>
+        
+        <div class="overlay" id="win-overlay">
+            <h2 class="text-4xl font-black mb-4 text-[#edc22e]">Gagné !</h2>
+            <div class="flex gap-4">
+                <button onclick="continueGame()" class="btn btn-primary text-lg">Continuer</button>
+                <button onclick="resetGame()" class="btn btn-primary text-lg">Rejouer</button>
+            </div>
+        </div>
+    </div>
+
+    <p class="mt-8 text-sm text-center" style="color: var(--text-dark)" id="trigger-sentence">
+        <span class="secret-word">Utilisez</span> <span class="secret-word">les</span> <span class="secret-word">flèches</span> 
+        <span class="secret-word">ou</span> <span class="secret-word">glissez</span> <span class="secret-word">(swipe).</span>
+    </p>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal-overlay">
+        <div class="modal-panel">
+            <div class="modal-header">
+                <div class="modal-title">Paramètres</div>
+                <div class="close-modal" onclick="toggleSettings()">✕</div>
+            </div>
+
+            <div class="settings-section">
+                <div class="settings-label">OPTIONS DE JEU</div>
+                <div class="settings-row">
+                    <div>
+                        <div style="font-weight:bold">Mode Sombre</div>
+                        <div class="settings-desc">Thème nuit.</div>
+                    </div>
+                    <label class="checkbox-wrapper"><input type="checkbox" id="dark-mode" onchange="toggleSetting('dark-mode', this.checked)"></label>
+                </div>
+                <div class="settings-row">
+                    <div>
+                        <div style="font-weight:bold">Animation Lente</div>
+                        <div class="settings-desc">Ralentir (Encore plus).</div>
+                    </div>
+                    <label class="checkbox-wrapper"><input type="checkbox" id="slow-motion" onchange="toggleSetting('slow-motion', this.checked)"></label>
+                </div>
+                <div class="settings-row">
+                    <div>
+                        <div style="font-weight:bold">Coins Carrés</div>
+                    </div>
+                    <label class="checkbox-wrapper"><input type="checkbox" id="sharp-corners" onchange="toggleSetting('sharp-corners', this.checked)"></label>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <div class="flex justify-between items-end mb-3">
+                    <div class="settings-label mb-0" style="border:none">COULEURS DE L'APPLICATION</div>
+                    <button onclick="resetAppColors()" class="text-xs underline cursor-pointer border-none bg-transparent" style="color:var(--text-dark)">Défaut</button>
+                </div>
+                <div id="app-color-container"></div>
+            </div>
+
+            <div class="settings-section">
+                <div class="flex justify-between items-end mb-3">
+                    <div class="settings-label mb-0" style="border:none">COULEURS DES TUILES</div>
+                    <button onclick="resetTheme()" class="text-xs underline cursor-pointer border-none bg-transparent" style="color:var(--text-dark)">Défaut</button>
+                </div>
+                <div id="color-settings-container"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cheat Panel -->
+    <div id="cheat-modal" class="modal-overlay">
+        <div class="modal-panel">
+            <div class="modal-header">
+                <div class="modal-title" style="font-family: monospace;">DEV_CONSOLE</div>
+                <div class="close-modal" onclick="toggleCheatPanel()">✕</div>
+            </div>
+            <div class="cheat-grid">
+                <div class="cheat-card cheat-full">
+                    <div class="cheat-label">Ajouter Tuile</div>
+                    <div class="cheat-input-group">
+                        <input type="number" id="c-x" class="cheat-input" placeholder="X (0-3)" min="0" max="3">
+                        <input type="number" id="c-y" class="cheat-input" placeholder="Y (0-3)" min="0" max="3">
+                        <select id="c-val" class="cheat-input">
+                            <option value="2">2</option><option value="4">4</option><option value="1024">1024</option>
+                        </select>
+                    </div>
+                    <button class="btn-cheat secondary mt-1" onclick="cheatSpawn()">Générer</button>
+                </div>
+                <div class="cheat-card cheat-full">
+                    <div class="cheat-label">Modifier Score</div>
+                    <div class="cheat-input-group">
+                        <input type="number" id="c-score-input" class="cheat-input" placeholder="Montant">
+                        <button class="btn-cheat secondary" style="width:auto" onclick="cheatAddCustomScore()">Ajouter</button>
+                    </div>
+                    <button class="btn-cheat mt-1" onclick="cheatScore()">+5000 Rapide</button>
+                </div>
+                <div class="cheat-card cheat-full">
+                    <div class="cheat-label">Chaos</div>
+                    <div class="flex gap-2">
+                        <button class="btn-cheat" style="background:#8e44ad" onclick="cheatShuffle()">Mélanger</button>
+                        <button class="btn-cheat" style="background:#2980b9" onclick="cheatDoubleAll()">Doubler</button>
+                    </div>
+                </div>
+                <div class="cheat-card">
+                    <div class="cheat-label">Nettoyage</div>
+                    <button class="btn-cheat" onclick="cheatCleanLow()">Retirer 2/4</button>
+                </div>
+                <div class="cheat-card">
+                    <div class="cheat-label">Ciblage</div>
+                    <button class="btn-cheat" onclick="cheatDeleteAt()">Suppr. (X,Y)</button>
+                </div>
+                <div class="cheat-card cheat-full">
+                    <div class="cheat-label">État Jeu</div>
+                    <div class="flex gap-2">
+                        <button class="btn-cheat" onclick="cheatWin()">Gagner</button>
+                        <button class="btn-cheat" style="background:#776e65" onclick="cheatLose()">Perdre</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- GAME LOGIC ---
+        const gridSize = 4;
+        const container = document.getElementById('tile-container');
+        const scoreEl = document.getElementById('score');
+        const bestEl = document.getElementById('best-score');
+        const gameOverOverlay = document.getElementById('game-over-overlay');
+        const winOverlay = document.getElementById('win-overlay');
+
+        let tiles = []; 
+        let score = 0;
+        let bestScore = localStorage.getItem('2048-best-v2') || 0;
+        let gameWon = false;
+        let keepPlaying = false;
+        let tileIdCounter = 0;
+        let isMoving = false;
+
+        bestEl.textContent = bestScore;
+
+        function init() {
+            container.innerHTML = '';
+            tiles = [];
+            score = 0;
+            scoreEl.textContent = '0';
+            gameWon = false;
+            keepPlaying = false;
+            isMoving = false;
+            gameOverOverlay.classList.remove('active');
+            winOverlay.classList.remove('active');
+            addRandomTile();
+            addRandomTile();
+            updateView();
+        }
+
+        function addRandomTile() {
+            if (tiles.length >= 16) return;
+            let available = [];
+            for (let x = 0; x < 4; x++) {
+                for (let y = 0; y < 4; y++) {
+                    if (!getTileAt(x, y)) available.push({x, y});
+                }
+            }
+            if (available.length > 0) {
+                let spot = available[Math.floor(Math.random() * available.length)];
+                addTile(spot.x, spot.y, Math.random() > 0.9 ? 4 : 2);
+            }
+        }
+
+        function addTile(x, y, value) {
+            let tile = {
+                id: tileIdCounter++,
+                x: x, y: y, value: value,
+                isNew: true, mergedFrom: null, markedForDeletion: false
+            };
+            tiles.push(tile);
+        }
+
+        function getTileAt(x, y) {
+            return tiles.find(t => t.x === x && t.y === y && !t.markedForDeletion);
+        }
+
+        function move(direction) {
+            if (isMoving) return; 
+            if (gameWon && !keepPlaying) return;
+
+            const vector = getVector(direction);
+            const traversals = buildTraversals(vector);
+            let moved = false;
+            
+            tiles.forEach(t => t.mergedFrom = null);
+
+            traversals.x.forEach(x => {
+                traversals.y.forEach(y => {
+                    let tile = getTileAt(x, y);
+                    if (tile) {
+                        let positions = findFarthestPosition({x, y}, vector);
+                        let next = getTileAt(positions.next.x, positions.next.y);
+
+                        if (next && next.value === tile.value && !next.mergedFrom) {
+                            let mergedValue = tile.value * 2;
+                            let newTile = {
+                                id: tileIdCounter++,
+                                x: positions.next.x, y: positions.next.y,
+                                value: mergedValue,
+                                mergedFrom: [tile, next],
+                                isNew: false, markedForDeletion: false
+                            };
+
+                            tile.markedForDeletion = true;
+                            next.markedForDeletion = true;
+                            tile.x = positions.next.x;
+                            tile.y = positions.next.y;
+
+                            tiles.push(newTile);
+                            score += mergedValue;
+
+                            if (mergedValue === 2048 && !gameWon) {
+                                gameWon = true;
+                                setTimeout(() => winOverlay.classList.add('active'), 500);
+                            }
+                            moved = true;
+                        } else {
+                            if (positions.farthest.x !== x || positions.farthest.y !== y) {
+                                tile.x = positions.farthest.x;
+                                tile.y = positions.farthest.y;
+                                moved = true;
+                            }
+                        }
+                    }
+                });
+            });
+
+            if (moved) {
+                isMoving = true;
+                addRandomTile();
+                updateView();
+                updateScore();
+                if (!canMove()) setTimeout(() => gameOverOverlay.classList.add('active'), 600);
+                
+                // --- TIME MANAGEMENT ---
+                // Wait for animation (190ms) + cleanup buffer
+                // Buffer ensures we don't start new move before cleanup completes
+                const isSlow = document.body.classList.contains('slow-motion');
+                const baseSpeed = isSlow ? 600 : 190;
+                const buffer = isSlow ? 650 : 250; // Slightly longer buffer for visual clarity
+                
+                setTimeout(() => { isMoving = false; }, baseSpeed + buffer);
+            }
+        }
+
+        function getVector(direction) {
+            const map = { 'up': { x: 0, y: -1 }, 'right': { x: 1, y: 0 }, 'down': { x: 0, y: 1 }, 'left': { x: -1, y: 0 } };
+            return map[direction];
+        }
+
+        function buildTraversals(vector) {
+            let traversals = { x: [0, 1, 2, 3], y: [0, 1, 2, 3] };
+            if (vector.x === 1) traversals.x = traversals.x.reverse();
+            if (vector.y === 1) traversals.y = traversals.y.reverse();
+            return traversals;
+        }
+
+        function findFarthestPosition(cell, vector) {
+            let previous;
+            do {
+                previous = cell;
+                cell = { x: previous.x + vector.x, y: previous.y + vector.y };
+            } while (cell.x >= 0 && cell.x < 4 && cell.y >= 0 && cell.y < 4 && !getTileAt(cell.x, cell.y));
+            return { farthest: previous, next: cell };
+        }
+
+        function canMove() {
+            if (tiles.filter(t => !t.markedForDeletion).length < 16) return true;
+            for (let x = 0; x < 4; x++) {
+                for (let y = 0; y < 4; y++) {
+                    let t = getTileAt(x, y);
+                    if (!t) continue;
+                    let dirs = [{x:1, y:0}, {x:0, y:1}];
+                    for (let d of dirs) {
+                        let neighbor = getTileAt(x + d.x, y + d.y);
+                        if (neighbor && neighbor.value === t.value) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function updateView() {
+            tiles.forEach(tile => {
+                let el = document.getElementById(`tile-${tile.id}`);
+                const posX = `calc(12px + ${tile.x} * ((100% - 24px - 36px) / 4 + 12px))`;
+                const posY = `calc(12px + ${tile.y} * ((100% - 24px - 36px) / 4 + 12px))`;
+
+                if (!el) {
+                    el = document.createElement('div');
+                    el.id = `tile-${tile.id}`;
+                    el.className = `tile val-${tile.value <= 2048 ? tile.value : 'super'}`;
+                    el.textContent = tile.value;
+                    if (tile.isNew) el.classList.add('tile-new');
+                    if (tile.mergedFrom) el.classList.add('tile-merged');
+                    
+                    el.style.left = posX;
+                    el.style.top = posY;
+
+                    container.appendChild(el);
+                    void el.offsetWidth;
+                } else {
+                    el.style.left = posX;
+                    el.style.top = posY;
+                    
+                    el.className = `tile val-${tile.value <= 2048 ? tile.value : 'super'}`;
+                    if (tile.mergedFrom) el.classList.add('tile-merged');
+                    else el.classList.remove('tile-merged', 'tile-new');
+                    
+                    el.style.zIndex = tile.markedForDeletion ? 10 : 20;
+                }
+            });
+
+            // Cleanup old tiles AFTER the new ones have popped in
+            // Base speed (190) + Pop duration (200) roughly
+            const isSlow = document.body.classList.contains('slow-motion');
+            const cleanupDelay = isSlow ? 800 : 250;
+
+            setTimeout(() => {
+                tiles.filter(t => t.markedForDeletion).forEach(t => {
+                    const el = document.getElementById(`tile-${t.id}`);
+                    if (el) el.remove();
+                });
+                tiles = tiles.filter(t => !t.markedForDeletion);
+                tiles.forEach(t => { t.isNew = false; t.mergedFrom = null; });
+            }, cleanupDelay);
+        }
+
+        function updateScore() {
+            scoreEl.textContent = score;
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('2048-best-v2', bestScore);
+                bestEl.textContent = bestScore;
+            }
+        }
+
+        function resetGame() { init(); }
+        function continueGame() { keepPlaying = true; winOverlay.classList.remove('active'); }
+
+        // --- INPUTS ---
+        document.addEventListener('keydown', (e) => {
+            if (document.querySelector('.modal-overlay.active')) return;
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                e.preventDefault();
+                const map = { 'ArrowUp': 'up', 'ArrowDown': 'down', 'ArrowLeft': 'left', 'ArrowRight': 'right' };
+                move(map[e.key]);
+            }
+        });
+
+        const gameArea = document.getElementById('game-area');
+        let touchStartX = 0, touchStartY = 0;
+
+        gameArea.addEventListener('touchstart', (e) => {
+            if (e.target.tagName === 'BUTTON' || e.target.closest('.overlay.active')) return;
+            if (e.touches.length > 1) return;
+            touchStartX = e.touches[0].clientX; touchStartY = e.touches[0].clientY;
+            e.preventDefault(); 
+        }, {passive: false});
+
+        gameArea.addEventListener('touchmove', (e) => { 
+            if (e.target.tagName !== 'BUTTON' && !e.target.closest('.overlay.active')) e.preventDefault(); 
+        }, {passive: false});
+
+        gameArea.addEventListener('touchend', (e) => {
+            if (!touchStartX || !touchStartY) return;
+            let dx = e.changedTouches[0].clientX - touchStartX;
+            let dy = e.changedTouches[0].clientY - touchStartY;
+            if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 30) { dx > 0 ? move('right') : move('left'); } 
+            else if (Math.abs(dy) > 30) { dy > 0 ? move('down') : move('up'); }
+            touchStartX = 0; touchStartY = 0;
+        }, {passive: false});
+
+
+        // --- THEME & SETTINGS MANAGER ---
+        const DEFAULT_TILE_THEME = {
+            2: { bg: '#eee4da', txt: '#776e65' },
+            4: { bg: '#ede0c8', txt: '#776e65' },
+            8: { bg: '#f2b179', txt: '#f9f6f2' },
+            16: { bg: '#f59563', txt: '#f9f6f2' },
+            32: { bg: '#f67c5f', txt: '#f9f6f2' },
+            64: { bg: '#f65e3b', txt: '#f9f6f2' },
+            128: { bg: '#63bce5', txt: '#f9f6f2' },
+            256: { bg: '#4a90e2', txt: '#f9f6f2' },
+            512: { bg: '#9b59b6', txt: '#f9f6f2' },
+            1024: { bg: '#8e44ad', txt: '#f9f6f2' },
+            2048: { bg: '#c0392b', txt: '#f9f6f2' },
+            super: { bg: '#2c3e50', txt: '#f9f6f2' }
+        };
+
+        const DEFAULT_APP_THEME = {
+            'bg-color': '#faf8ef', 'grid-bg': '#bbada0', 'cell-empty': '#cdc1b4', 'text-dark': '#776e65'
+        };
+
+        function getSavedTileTheme() { return JSON.parse(localStorage.getItem('2048-theme-v2')) || null; }
+        function getSavedAppTheme() { return JSON.parse(localStorage.getItem('2048-app-theme')) || null; }
+
+        function applyTileTheme(themeData) {
+            const root = document.documentElement;
+            for (const [val, colors] of Object.entries(themeData)) {
+                let key = val === '4096' ? 'super' : val;
+                root.style.setProperty(`--t${key}-bg`, colors.bg);
+                root.style.setProperty(`--t${key}-txt`, colors.txt);
+            }
+        }
+        function applyAppTheme(themeData) {
+            const root = document.documentElement;
+            for (const [key, color] of Object.entries(themeData)) root.style.setProperty(`--${key}`, color);
+        }
+
+        function toggleSettings() {
+            if (document.getElementById('settings-modal').classList.toggle('active')) {
+                buildTileColorPickers(); buildAppColorPickers();
+            }
+        }
+
+        function buildTileColorPickers() {
+            const container = document.getElementById('color-settings-container'); container.innerHTML = '';
+            const currentTheme = getSavedTileTheme() || JSON.parse(JSON.stringify(DEFAULT_TILE_THEME));
+            [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096].forEach(val => {
+                const key = val === 4096 ? 'super' : val;
+                const colors = currentTheme[key];
+                const row = document.createElement('div'); row.className = 'color-row';
+                const leftCol = document.createElement('div'); leftCol.className = 'flex items-center gap-3';
+                const preview = document.createElement('div'); preview.className = `preview-tile`;
+                preview.style.backgroundColor = colors.bg; preview.style.color = colors.txt;
+                preview.textContent = val === 4096 ? '+' : val;
+                leftCol.append(preview, Object.assign(document.createElement('span'), {className:'text-sm font-bold opacity-70', textContent: val===4096?'>2048':val, style:'color:var(--text-dark)'}));
+                const rightCol = document.createElement('div'); rightCol.className = 'color-inputs';
+                rightCol.append(createColorInput(colors.bg, c => { colors.bg = c; preview.style.backgroundColor = c; document.documentElement.style.setProperty(`--t${key}-bg`, c); localStorage.setItem('2048-theme-v2', JSON.stringify(currentTheme)); }, "Fond"),
+                                createColorInput(colors.txt, c => { colors.txt = c; preview.style.color = c; document.documentElement.style.setProperty(`--t${key}-txt`, c); localStorage.setItem('2048-theme-v2', JSON.stringify(currentTheme)); }, "Texte"));
+                row.append(leftCol, rightCol); container.appendChild(row);
+            });
+        }
+
+        function buildAppColorPickers() {
+            const container = document.getElementById('app-color-container'); container.innerHTML = '';
+            const currentTheme = getSavedAppTheme() || JSON.parse(JSON.stringify(DEFAULT_APP_THEME));
+            const labels = { 'bg-color': 'Arrière-plan', 'grid-bg': 'Conteneur Jeu', 'cell-empty': 'Case Vide', 'text-dark': 'Texte Principal' };
+            for (const [key, color] of Object.entries(currentTheme)) {
+                const row = document.createElement('div'); row.className = 'color-row';
+                const label = document.createElement('span'); label.className = 'text-sm font-bold opacity-70';
+                label.style.color = 'var(--text-dark)'; label.textContent = labels[key] || key;
+                row.append(label, createColorInput(color, c => { currentTheme[key] = c; document.documentElement.style.setProperty(`--${key}`, c); localStorage.setItem('2048-app-theme', JSON.stringify(currentTheme)); }, labels[key]));
+                container.appendChild(row);
+            }
+        }
+
+        function createColorInput(val, cb, title) {
+            const input = document.createElement('input'); input.type = 'color'; input.value = val; input.title = title;
+            input.className = 'color-input-mini'; input.addEventListener('input', e => cb(e.target.value)); return input;
+        }
+
+        function resetTheme() { localStorage.removeItem('2048-theme-v2'); applyTileTheme(DEFAULT_TILE_THEME); buildTileColorPickers(); }
+        function resetAppColors() { localStorage.removeItem('2048-app-theme'); applyAppTheme(DEFAULT_APP_THEME); buildAppColorPickers(); }
+        function toggleSetting(id, isChecked) {
+            isChecked ? document.body.classList.add(id) : document.body.classList.remove(id);
+            localStorage.setItem(`2048-setting-${id}`, isChecked);
+        }
+
+        (function bootSettings() {
+            const tileTheme = getSavedTileTheme(); if (tileTheme) applyTileTheme(tileTheme);
+            const appTheme = getSavedAppTheme(); if (appTheme) applyAppTheme(appTheme);
+            ['slow-motion', 'dark-mode', 'sharp-corners'].forEach(s => {
+                const saved = localStorage.getItem(`2048-setting-${s}`) === 'true';
+                document.getElementById(s).checked = saved; if (saved) document.body.classList.add(s);
+            });
+        })();
+
+        // --- CHEAT LOGIC ---
+        const secretWords = document.querySelectorAll('.secret-word'); const clickedWords = new Set();
+        const cheatModal = document.getElementById('cheat-modal');
+        secretWords.forEach((word, index) => {
+            word.addEventListener('click', () => {
+                word.classList.add('clicked'); clickedWords.add(index);
+                if (clickedWords.size === secretWords.length) { toggleCheatPanel(); clickedWords.clear(); secretWords.forEach(w => w.classList.remove('clicked')); }
+            });
+        });
+        function toggleCheatPanel() { cheatModal.classList.toggle('active'); }
+        function cheatSpawn() {
+            const x = parseInt(document.getElementById('c-x').value); const y = parseInt(document.getElementById('c-y').value); const val = parseInt(document.getElementById('c-val').value);
+            if (!isNaN(x) && !isNaN(y) && !getTileAt(x, y) && x>=0 && x<4 && y>=0 && y<4) { addTile(x, y, val); updateView(); toggleCheatPanel(); } else { alert("Invalide"); }
+        }
+        function cheatCleanLow() {
+            let changed = false; tiles.forEach(t => { if (t.value === 2 || t.value === 4) { t.markedForDeletion = true; changed = true; }});
+            if (changed) { updateView(); toggleCheatPanel(); }
+        }
+        function cheatDeleteAt() {
+            const x = parseInt(document.getElementById('c-x').value); const y = parseInt(document.getElementById('c-y').value); let t = getTileAt(x, y);
+            if (t) { t.markedForDeletion = true; updateView(); toggleCheatPanel(); }
+        }
+        function cheatAddCustomScore() {
+            const val = parseInt(document.getElementById('c-score-input').value); if (!isNaN(val)) { score += val; updateScore(); toggleCheatPanel(); document.getElementById('c-score-input').value = ''; }
+        }
+        function cheatScore() { score += 5000; updateScore(); toggleCheatPanel(); }
+        function cheatWin() { gameWon = true; winOverlay.classList.add('active'); toggleCheatPanel(); }
+        function cheatLose() { gameOverOverlay.classList.add('active'); toggleCheatPanel(); }
+        function cheatShuffle() {
+            let positions = []; for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) positions.push({x, y});
+            for (let i = positions.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [positions[i], positions[j]] = [positions[j], positions[i]]; }
+            tiles = tiles.filter(t => !t.markedForDeletion);
+            tiles.forEach((t, index) => { if (index < positions.length) { t.x = positions[index].x; t.y = positions[index].y; }});
+            updateView(); toggleCheatPanel();
+        }
+        function cheatDoubleAll() {
+            tiles = tiles.filter(t => !t.markedForDeletion);
+            tiles.forEach(t => { t.value *= 2; t.mergedFrom = [{...t}, {...t}]; });
+            score *= 2; updateScore(); updateView(); toggleCheatPanel();
+        }
+
+        init();
+    </script>
+</body>
+</html>
+
+
+
